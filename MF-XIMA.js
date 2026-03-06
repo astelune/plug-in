@@ -78,7 +78,7 @@ module.exports = {
     platform: "私人小宇宙",
     author: "MusicFree",
     version: "2.2.4", 
-    srcUrl: "http://10.42.0.1:8000/plugin.js", 
+    srcUrl: "https://github.com/astelune/plug-in/MF-XIMA.js", 
     appVersion: ">0.1.0",
 
     userVariables: [
