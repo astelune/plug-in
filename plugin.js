@@ -1,17 +1,16 @@
 /**
- * 私人小宇宙 - MusicFree 插件 (v2.2.0 缓存加速版)
+ * 私人小宇宙 - MusicFree 插件 (v2.2.2 缓存加速版)
  */
 
-var BASE_URL = 'https://openlist.07260611.xyz';
-var USERNAME = 'guest-xm';
-var PASSWORD = 'ximalaya';
+var BASE_URL = '';
 
 // 内存缓存对象
 var cache = {
     token: '',
     tokenExpire: 0,
     list: {}, // 缓存目录内容
-    url: {}   // 缓存播放链接
+    url: {},  // 缓存播放链接
+    lastAuthInfo: '' // 记录上次使用的URL、用户名、密码，用于判断是否需要清空缓存
 };
 
 function naturalSort(a, b) {
@@ -19,6 +18,7 @@ function naturalSort(a, b) {
 }
 
 async function myRequest(url, options) {
+    if (!url) return null;
     var response = await fetch(url, {
         method: options.method || 'GET',
         headers: Object.assign({ 'Content-Type': 'application/json' }, options.headers || {}),
@@ -27,12 +27,43 @@ async function myRequest(url, options) {
     return await response.json();
 }
 
-async function getToken() {
-    if (cache.token && Date.now() < cache.tokenExpire) return cache.token;
+// 检查并处理配置变更
+function syncAuth() {
     try {
+        var userVars = env.getUserVariables();
+        var url = (userVars.url || '').trim().replace(/\/$/, '');
+        var username = userVars.username || '';
+        var password = userVars.password || '';
+        var currentAuthInfo = url + ':' + username + ':' + password;
+
+        BASE_URL = url;
+
+        // 如果账号密码或URL变了，立即清空所有内存缓存
+        if (cache.lastAuthInfo !== currentAuthInfo) {
+            cache.token = '';
+            cache.tokenExpire = 0;
+            cache.list = {};
+            cache.url = {};
+            cache.lastAuthInfo = currentAuthInfo;
+            return { url, username, password, changed: true };
+        }
+        return { url, username, password, changed: false };
+    } catch (e) {
+        return { url: '', username: '', password: '', changed: false };
+    }
+}
+
+async function getToken() {
+    var auth = syncAuth();
+    if (!auth.url) return '';
+    if (cache.token && Date.now() < cache.tokenExpire) return cache.token;
+    
+    try {
+        if (!auth.username || !auth.password) return '';
+
         var res = await myRequest(BASE_URL + '/api/auth/login', {
             method: 'POST',
-            body: { username: USERNAME, password: PASSWORD }
+            body: { username: auth.username, password: auth.password }
         });
         if (res && res.data && res.data.token) {
             cache.token = res.data.token;
@@ -46,11 +77,30 @@ async function getToken() {
 module.exports = {
     platform: "私人小宇宙",
     author: "MusicFree",
-    version: "2.2.0", 
+    version: "2.2.4", 
     srcUrl: "http://10.42.0.1:8000/plugin.js", 
     appVersion: ">0.1.0",
 
+    userVariables: [
+        {
+            key: 'url',
+            name: '星系坐标',
+            type: 'text',
+        },
+        {
+            key: 'username',
+            name: '宇航员代号',
+            type: 'text',
+        },
+        {
+            key: 'password',
+            name: '频率暗号',
+            type: 'password',
+        }
+    ],
+
     getTopLists: async function() {
+        syncAuth();
         try {
             var token = await getToken();
             var res = await myRequest(BASE_URL + '/api/fs/list', {
@@ -79,6 +129,7 @@ module.exports = {
     },
 
     getTopListDetail: async function(topItem) {
+        syncAuth();
         if (!topItem || topItem.id === 'error') return { musicList: [] };
         
         // 1. 检查目录缓存 (5分钟有效期)
@@ -137,6 +188,7 @@ module.exports = {
     },
 
     getMediaSource: async function(musicItem) {
+        syncAuth();
         // 检查播放链接缓存 (10分钟有效期)
         var now = Date.now();
         if (cache.url[musicItem.id] && (now - cache.url[musicItem.id].time < 600000)) {
